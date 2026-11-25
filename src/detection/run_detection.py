@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from src.parser.csv_parser import load_csv
@@ -8,6 +9,7 @@ from src.detection.rules import (
     detect_unusual_activity_volume
 )
 from src.detection.alert_manager import generate_alerts
+from src.storage.storage_manager import save_all_results
 
 
 def main():
@@ -31,7 +33,26 @@ def main():
         + r3_findings
         + r4_findings
     )
+
     alerts = generate_alerts(all_findings)
+
+    # Save alerts and generate summary
+    summary = save_all_results(alerts, len(events))
+
+    # Display saved results summary
+    print("\n========== ANALYSIS SUMMARY ==========")
+    print("Events Processed:", summary["events_processed"])
+    print("Total Alerts:", summary["total_alerts"])
+
+    print("\nSeverity Counts:")
+    for severity, count in summary["severity_counts"].items():
+        print(severity, ":", count)
+
+    print("\nRule Counts:")
+    for rule, count in summary["rule_counts"].items():
+        print(rule, ":", count)
+
+    print("\nResults saved successfully!")
 
     print("\n===== GENERATED SECURITY ALERTS =====")
 

@@ -1,0 +1,234 @@
+[
+    {
+        "alert_id": "ALT-000001",
+        "timestamp": "2026-11-18T10:04:00",
+        "event_category": "SecurityLog",
+        "rule_id": "R1",
+        "rule_name": "Repeated Failed Logins",
+        "severity": "Medium",
+        "affected_entity": "test_user",
+        "reason": "Repeated Failed Logins",
+        "supporting_evidence": [
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T10:00:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "198.51.100.20",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Repeated failed login 1",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T10:01:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "198.51.100.20",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Repeated failed login 2",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T10:02:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "198.51.100.20",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Repeated failed login 3",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T10:03:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "198.51.100.20",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Repeated failed login 4",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T10:04:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "198.51.100.20",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Repeated failed login 5",
+                "source": "CSV"
+            }
+        ],
+        "source_ip": "198.51.100.20"
+    },
+    {
+        "alert_id": "ALT-000002",
+        "timestamp": "2026-11-18T11:02:00",
+        "event_category": "SecurityLog",
+        "rule_id": "R2",
+        "rule_name": "Successful Login After Failures",
+        "severity": "High",
+        "affected_entity": "test_user",
+        "reason": "Successful Login After Failures",
+        "supporting_evidence": [
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T11:00:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "203.0.113.5",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Failed login before success",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-18T11:01:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "203.0.113.5",
+                "event_type": "Logon",
+                "status": "Failure",
+                "logon_type": "3",
+                "message": "Second failed login before success",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T11:02:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "203.0.113.5",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "3",
+                "message": "Successful login after failures",
+                "source": "CSV"
+            }
+        ],
+        "source_ip": "203.0.113.5"
+    },
+    {
+        "alert_id": "ALT-000003",
+        "timestamp": "2026-11-18T12:00:00",
+        "event_category": "SecurityLog",
+        "rule_id": "R3",
+        "rule_name": "Privileged Account Change",
+        "severity": "High",
+        "affected_entity": "demo_admin",
+        "reason": "Privileged Account Change",
+        "supporting_evidence": [
+            {
+                "event_id": "4732",
+                "timestamp": "2026-11-18T12:00:00",
+                "computer": "LAB-PC",
+                "username": "demo_admin",
+                "source_ip": "LOCAL",
+                "event_type": "AccountChange",
+                "status": "Success",
+                "logon_type": "",
+                "message": "Added test_user to local Administrators group",
+                "source": "CSV"
+            }
+        ],
+        "computer": "LAB-PC"
+    },
+    {
+        "alert_id": "ALT-000004",
+        "timestamp": "2026-11-18T13:00:50",
+        "event_category": "SecurityLog",
+        "rule_id": "R4",
+        "rule_name": "Unusual Activity Volume",
+        "severity": "Medium",
+        "affected_entity": "test_user",
+        "reason": "Unusual Activity Volume",
+        "supporting_evidence": [
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:00",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 1",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:10",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 2",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:20",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 3",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:30",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 4",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:40",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 5",
+                "source": "CSV"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-18T13:00:50",
+                "computer": "LAB-PC",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "event_type": "Logon",
+                "status": "Success",
+                "logon_type": "2",
+                "message": "High activity login 6",
+                "source": "CSV"
+            }
+        ],
+        "computer": "LAB-PC"
+    }
+]
