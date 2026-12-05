@@ -1,14 +1,10 @@
 {
-    "events_processed": 17,
-    "total_alerts": 4,
+    "events_processed": 1,
+    "total_alerts": 1,
     "severity_counts": {
-        "Medium": 2,
-        "High": 2
+        "Medium": 1
     },
     "rule_counts": {
-        "R1": 1,
-        "R2": 1,
-        "R3": 1,
-        "R4": 1
+        "R1": 1
     }
 }

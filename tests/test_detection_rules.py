@@ -27,13 +27,13 @@ class TestDetectionRules(unittest.TestCase):
             "status": "Failure" if str(event_id) == "4625" else "Success"
         }
 
+    # R1: Repeated Failed Logins
+
     def test_r1_positive(self):
         start = datetime(2026, 1, 1, 10, 0, 0)
 
         events = [
-            self.make_event(
-                4625, start + timedelta(minutes=i)
-            )
+            self.make_event(4625, start + timedelta(minutes=i))
             for i in range(5)
         ]
 
@@ -46,9 +46,7 @@ class TestDetectionRules(unittest.TestCase):
         start = datetime(2026, 1, 1, 10, 0, 0)
 
         events = [
-            self.make_event(
-                4625, start + timedelta(minutes=i)
-            )
+            self.make_event(4625, start + timedelta(minutes=i))
             for i in range(4)
         ]
 
@@ -60,9 +58,7 @@ class TestDetectionRules(unittest.TestCase):
         start = datetime(2026, 1, 1, 10, 0, 0)
 
         events = [
-            self.make_event(
-                4625, start + timedelta(minutes=2 * i)
-            )
+            self.make_event(4625, start + timedelta(minutes=2 * i))
             for i in range(5)
         ]
 
@@ -70,13 +66,42 @@ class TestDetectionRules(unittest.TestCase):
 
         self.assertEqual(len(alerts), 0)
 
+    def test_r1_above_threshold(self):
+        start = datetime(2026, 1, 1, 10, 0, 0)
+
+        events = [
+            self.make_event(4625, start + timedelta(minutes=i))
+            for i in range(6)
+        ]
+
+        alerts = detect_repeated_failed_logins(events)
+
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["event_count"], 6)
+
+    def test_r1_exact_time_window_boundary(self):
+        start = datetime(2026, 1, 1, 10, 0, 0)
+
+        events = [
+            self.make_event(4625, start + timedelta(minutes=i))
+            for i in range(4)
+        ]
+
+        events.append(
+            self.make_event(4625, start + timedelta(minutes=5))
+        )
+
+        alerts = detect_repeated_failed_logins(events)
+
+        self.assertEqual(len(alerts), 1)
+
+    # R4: Unusual Successful Login Volume
+
     def test_r4_positive(self):
         start = datetime(2026, 1, 1, 11, 0, 0)
 
         events = [
-            self.make_event(
-                4624, start + timedelta(seconds=8 * i)
-            )
+            self.make_event(4624, start + timedelta(seconds=8 * i))
             for i in range(6)
         ]
 
@@ -89,9 +114,7 @@ class TestDetectionRules(unittest.TestCase):
         start = datetime(2026, 1, 1, 11, 0, 0)
 
         events = [
-            self.make_event(
-                4624, start + timedelta(seconds=8 * i)
-            )
+            self.make_event(4624, start + timedelta(seconds=8 * i))
             for i in range(5)
         ]
 
@@ -103,15 +126,44 @@ class TestDetectionRules(unittest.TestCase):
         start = datetime(2026, 1, 1, 11, 0, 0)
 
         events = [
-            self.make_event(
-                4624, start + timedelta(seconds=20 * i)
-            )
+            self.make_event(4624, start + timedelta(seconds=20 * i))
             for i in range(6)
         ]
 
         alerts = detect_unusual_activity_volume(events)
 
         self.assertEqual(len(alerts), 0)
+
+    def test_r4_above_threshold(self):
+        start = datetime(2026, 1, 1, 11, 0, 0)
+
+        events = [
+            self.make_event(4624, start + timedelta(seconds=8 * i))
+            for i in range(7)
+        ]
+
+        alerts = detect_unusual_activity_volume(events)
+
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["event_count"], 7)
+
+    def test_r4_exact_time_window_boundary(self):
+        start = datetime(2026, 1, 1, 11, 0, 0)
+
+        events = [
+            self.make_event(4624, start + timedelta(seconds=10 * i))
+            for i in range(5)
+        ]
+
+        events.append(
+            self.make_event(4624, start + timedelta(seconds=60))
+        )
+
+        alerts = detect_unusual_activity_volume(events)
+
+        self.assertEqual(len(alerts), 1)
+
+    # Original Dataset Integration Check
 
     def test_original_dataset_detection(self):
         project_root = Path(__file__).resolve().parents[1]

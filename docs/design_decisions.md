@@ -59,4 +59,4 @@
 
 **Decision:** The system will focus on security event collection, analysis, alerting, and reporting.
 
-**Reason:** Automated blocking, account disabling, and covert monitoring are not project objectives.
+**Reason:** Automated blocking, account disabling, and covert monitoring are not project objectives.dir
