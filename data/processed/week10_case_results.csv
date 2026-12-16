@@ -1,0 +1,7 @@
+case_id,actual_label,expected_rule,detected,detected_rules,rule_correct,result
+N01,Normal,None,False,,N/A,Correct
+N02,Normal,None,False,,N/A,Correct
+S01,Suspicious,R1,True,R1,True,Correct
+S02,Suspicious,R2,True,R2,True,Correct
+S03,Suspicious,R3,True,R3,True,Correct
+S04,Suspicious,R4,True,R4,True,Correct

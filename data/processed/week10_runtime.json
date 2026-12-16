@@ -1,0 +1,25 @@
+{
+    "measured_runs": 10,
+    "accepted_events": 17,
+    "rejected_events": 0,
+    "findings": 4,
+    "alerts": 4,
+    "mean_seconds": 0.000656,
+    "median_seconds": 0.000496,
+    "minimum_seconds": 0.000293,
+    "maximum_seconds": 0.002237,
+    "throughput_events_per_second": 25911.08,
+    "individual_runs_seconds": [
+        0.002237,
+        0.000433,
+        0.000293,
+        0.000532,
+        0.0006,
+        0.000522,
+        0.00047,
+        0.000426,
+        0.000421,
+        0.000628
+    ],
+    "timing_scope": "CSV loading, four detection rules and alert generation; storage excluded."
+}
