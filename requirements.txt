@@ -1,3 +1,4 @@
 
 # This project currently uses Python standard-library modules only.
 # No external Python packages are required.
+cryptography>=51.0.1

@@ -223,3 +223,7 @@ __pycache__/
 *.pyc
 .env
 *.db
+# TLS private keys - NEVER upload to GitHub
+certs/*_key.pem
+# Keep server certificate local
+certs/server_cert.pem
