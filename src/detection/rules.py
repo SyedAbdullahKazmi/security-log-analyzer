@@ -14,7 +14,7 @@ R2_WINDOW_MINUTES = 10
 
 
 def parse_event_time(value):
-    """Convert an event timestamp into a datetime object."""
+    """Convert an event timestamp into a Python datetime object."""
     value = value.replace("Z", "+00:00")
     return datetime.fromisoformat(value)
 
@@ -51,7 +51,7 @@ def find_matching_window(events, threshold, window):
 
 
 def detect_repeated_failed_logins(events):
-    """R1: Detect repeated failed logins for one account and IP."""
+    """R1: Detect repeated failed logins for one account, IP and computer."""
     groups = {}
 
     for event in events:
@@ -60,16 +60,17 @@ def detect_repeated_failed_logins(events):
 
         username = event.get("username", "").strip()
         source_ip = event.get("source_ip", "").strip()
+        computer = event.get("computer", "").strip()
 
-        if not username or not source_ip:
+        if not username or not source_ip or not computer:
             continue
 
-        key = (username, source_ip)
+        key = (computer, username, source_ip)
         groups.setdefault(key, []).append(event)
 
     findings = []
 
-    for (username, source_ip), group_events in groups.items():
+    for (computer, username, source_ip), group_events in groups.items():
         matches = find_matching_window(
             group_events,
             R1_THRESHOLD,
@@ -82,6 +83,7 @@ def detect_repeated_failed_logins(events):
                 "rule_name": "Repeated Failed Logins",
                 "severity": "Medium",
                 "affected_entity": username,
+                "computer": computer,
                 "source_ip": source_ip,
                 "event_count": len(matches),
                 "threshold": R1_THRESHOLD,
@@ -133,11 +135,11 @@ def detect_unusual_activity_volume(events):
 
     return findings
 
+
 def detect_success_after_failures(events):
     """
     R2: Detect a successful login after at least
-    two failed logins for the same user and source IP
-    within 10 minutes.
+    two failed logins for the same user, IP and computer.
     """
     groups = {}
 
@@ -149,16 +151,17 @@ def detect_success_after_failures(events):
 
         username = event.get("username", "").strip()
         source_ip = event.get("source_ip", "").strip()
+        computer = event.get("computer", "").strip()
 
-        if not username or not source_ip:
+        if not username or not source_ip or not computer:
             continue
 
-        key = (username, source_ip)
+        key = (computer, username, source_ip)
         groups.setdefault(key, []).append(event)
 
     findings = []
 
-    for (username, source_ip), group_events in groups.items():
+    for (computer, username, source_ip), group_events in groups.items():
 
         sorted_events = sorted(
             group_events,
@@ -189,6 +192,7 @@ def detect_success_after_failures(events):
                     "rule_name": "Successful Login After Failures",
                     "severity": "High",
                     "affected_entity": username,
+                    "computer": computer,
                     "source_ip": source_ip,
                     "event_count": len(previous_failures) + 1,
                     "threshold": R2_THRESHOLD,
@@ -199,6 +203,7 @@ def detect_success_after_failures(events):
                 break
 
     return findings
+
 
 def detect_privileged_account_change(events):
     """
@@ -212,11 +217,7 @@ def detect_privileged_account_change(events):
         if str(event.get("event_id")) != "4732":
             continue
 
-        # Prefer an explicit normalized target_group field.
         target_group = event.get("target_group", "").strip()
-
-        # Our current synthetic dataset stores this detail
-        # in the message field.
         message = event.get("message", "").strip()
 
         is_admin_group = (

@@ -46,6 +46,38 @@ class TestWeek7Rules(unittest.TestCase):
         self.assertEqual(findings[0]["rule_id"], "R2")
         self.assertEqual(findings[0]["severity"], "High")
 
+    def test_r2_does_not_mix_different_computers(self):
+        events = [
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-20T10:00:00",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "computer": "PC-01",
+                "message": "Failed login"
+            },
+            {
+                "event_id": "4625",
+                "timestamp": "2026-11-20T10:03:00",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "computer": "PC-01",
+                "message": "Failed login"
+            },
+            {
+                "event_id": "4624",
+                "timestamp": "2026-11-20T10:05:00",
+                "username": "test_user",
+                "source_ip": "192.0.2.10",
+                "computer": "PC-02",
+                "message": "Successful login"
+            }
+        ]
+
+        findings = detect_success_after_failures(events)
+
+        self.assertEqual(len(findings), 0)
+
     def test_r2_negative_only_one_failure(self):
         events = [self.base_events[0], self.base_events[2]]
 
@@ -59,19 +91,22 @@ class TestWeek7Rules(unittest.TestCase):
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:00:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:01:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4624",
                 "timestamp": "2026-11-20T10:10:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             }
         ]
 
@@ -86,19 +121,22 @@ class TestWeek7Rules(unittest.TestCase):
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:00:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:01:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4624",
                 "timestamp": "2026-11-20T10:10:01",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             }
         ]
 
@@ -106,26 +144,28 @@ class TestWeek7Rules(unittest.TestCase):
 
         self.assertEqual(len(findings), 0)
 
-
     def test_r2_negative_failures_after_success(self):
         events = [
             {
                 "event_id": "4624",
                 "timestamp": "2026-11-20T10:00:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:02:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             },
             {
                 "event_id": "4625",
                 "timestamp": "2026-11-20T10:03:00",
                 "username": "test_user",
-                "source_ip": "192.0.2.10"
+                "source_ip": "192.0.2.10",
+                "computer": "LAB-PC"
             }
         ]
 

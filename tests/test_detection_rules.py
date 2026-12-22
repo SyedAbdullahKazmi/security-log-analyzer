@@ -95,6 +95,25 @@ class TestDetectionRules(unittest.TestCase):
 
         self.assertEqual(len(alerts), 1)
 
+    def test_r1_does_not_mix_different_computers(self):
+        start = datetime(2026, 1, 1, 10, 0, 0)
+
+        events = []
+
+        for computer in ["PC-01", "PC-02"]:
+            for i in range(3):
+                events.append(
+                    self.make_event(
+                        4625,
+                        start + timedelta(minutes=i),
+                        computer=computer
+                    )
+                )
+
+        findings = detect_repeated_failed_logins(events)
+
+        self.assertEqual(len(findings), 0)
+
     # R4: Unusual Successful Login Volume
 
     def test_r4_positive(self):
@@ -179,6 +198,7 @@ class TestDetectionRules(unittest.TestCase):
         self.assertTrue(
             any(alert["rule_id"] == "R1" for alert in r1_alerts)
         )
+
         self.assertTrue(
             any(alert["rule_id"] == "R4" for alert in r4_alerts)
         )
