@@ -1,46 +1,66 @@
 
 import json
 import os
-import hmac
 import ssl
-
-from getpass import getpass
-from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from src.storage.storage_manager import (
+    save_endpoint_events,
+    get_endpoint_storage_counts
+)
 
-# Central server configuration
+
 HOST = "0.0.0.0"
 PORT = 8443
 
-MAX_REQUEST_SIZE = 1024 * 1024  # 1 MB
+BASE_DIR = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+
+CERT_FILE = os.path.join(BASE_DIR, "certs", "server_cert.pem")
+KEY_FILE = os.path.join(BASE_DIR, "certs", "server_key.pem")
+
+MAX_CONTENT_LENGTH = 1_000_000
 MAX_EVENTS = 500
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-CERT_DIR = BASE_DIR / "certs"
-
-SERVER_CERT = CERT_DIR / "server_cert.pem"
-SERVER_KEY = CERT_DIR / "server_key.pem"
-
-AUTH_TOKEN = os.environ.get("SECURITY_LOG_TOKEN")
+REQUIRED_FIELDS = (
+    "event_id",
+    "timestamp",
+    "computer",
+    "event_type"
+)
 
 
 class SecurityLogHandler(BaseHTTPRequestHandler):
 
-    server_version = "SecurityLogServer"
-    sys_version = ""
-
     def send_json(self, status_code, data):
-
         response = json.dumps(data).encode("utf-8")
 
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(response)))
-        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-
         self.wfile.write(response)
+
+    def authenticate(self):
+        expected_token = os.environ.get("SECURITY_LOG_TOKEN")
+
+        if not expected_token:
+            self.send_json(500, {
+                "error": "Server authentication token is not configured."
+            })
+            return False
+
+        supplied = self.headers.get("Authorization", "")
+        expected = "Bearer " + expected_token
+
+        if not __import__("hmac").compare_digest(supplied, expected):
+            self.send_json(401, {
+                "error": "Unauthorized request."
+            })
+            return False
+
+        return True
 
     def do_GET(self):
 
@@ -50,158 +70,133 @@ class SecurityLogHandler(BaseHTTPRequestHandler):
                 "service": "Security Log Central Server",
                 "secure_transport": "HTTPS"
             })
-        else:
-            self.send_json(404, {
-                "error": "Endpoint not found"
-            })
+            return
+
+        self.send_json(404, {"error": "Endpoint not found."})
 
     def do_POST(self):
 
         if self.path != "/events":
-            self.send_json(404, {
-                "error": "Endpoint not found"
-            })
+            self.send_json(404, {"error": "Endpoint not found."})
             return
 
-        # Verify bearer-token authentication
-        authorization = self.headers.get("Authorization", "")
-        expected = f"Bearer {AUTH_TOKEN}"
-
-        if not AUTH_TOKEN or not hmac.compare_digest(
-            authorization, expected
-        ):
-            self.send_json(401, {
-                "error": "Unauthorized"
-            })
+        if not self.authenticate():
             return
 
-        # Validate content length
         try:
             content_length = int(
                 self.headers.get("Content-Length", "0")
             )
-        except ValueError:
-            self.send_json(400, {
-                "error": "Invalid content length"
-            })
-            return
 
-        if content_length <= 0:
-            self.send_json(400, {
-                "error": "Empty request"
-            })
-            return
-
-        if content_length > MAX_REQUEST_SIZE:
-            self.send_json(413, {
-                "error": "Request too large"
-            })
-            return
-
-        # Read and validate JSON
-        try:
-            raw_data = self.rfile.read(content_length)
-            data = json.loads(raw_data.decode("utf-8"))
-
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self.send_json(400, {
-                "error": "Invalid JSON"
-            })
-            return
-
-        if not isinstance(data, dict):
-            self.send_json(400, {
-                "error": "JSON object required"
-            })
-            return
-
-        computer = data.get("computer")
-        events = data.get("events")
-
-        if not isinstance(computer, str) or not computer.strip():
-            self.send_json(400, {
-                "error": "Invalid computer name"
-            })
-            return
-
-        if not isinstance(events, list) or not events:
-            self.send_json(400, {
-                "error": "Events list required"
-            })
-            return
-
-        if len(events) > MAX_EVENTS:
-            self.send_json(400, {
-                "error": "Maximum 500 events allowed"
-            })
-            return
-
-        required_fields = [
-            "event_id",
-            "timestamp",
-            "computer",
-            "event_type"
-        ]
-
-        # Validate individual events
-        for event in events:
-
-            if not isinstance(event, dict):
+            if content_length <= 0:
                 self.send_json(400, {
-                    "error": "Invalid event format"
+                    "error": "Request body is empty."
                 })
                 return
 
-            for field in required_fields:
-                value = event.get(field)
+            if content_length > MAX_CONTENT_LENGTH:
+                self.send_json(413, {
+                    "error": "Request body exceeds size limit."
+                })
+                return
 
-                if not isinstance(value, str) or not value.strip():
+            raw_data = self.rfile.read(content_length)
+            payload = json.loads(raw_data.decode("utf-8"))
+
+            if not isinstance(payload, dict):
+                self.send_json(400, {
+                    "error": "JSON body must be an object."
+                })
+                return
+
+            events = payload.get("events")
+
+            if not isinstance(events, list) or not events:
+                self.send_json(400, {
+                    "error": "Events must be a non-empty list."
+                })
+                return
+
+            if len(events) > MAX_EVENTS:
+                self.send_json(400, {
+                    "error": "Maximum 500 events allowed per request."
+                })
+                return
+
+            for event in events:
+
+                if not isinstance(event, dict):
                     self.send_json(400, {
-                        "error": f"Missing or invalid field: {field}"
+                        "error": "Every event must be a JSON object."
                     })
                     return
 
-        print("\n===== NEW ENDPOINT EVENTS =====")
-        print("Computer:", computer)
-        print("Events received:", len(events))
+                for field in REQUIRED_FIELDS:
+                    value = event.get(field)
 
-        self.send_json(200, {
-            "status": "accepted",
-            "computer": computer,
-            "events_received": len(events)
-        })
+                    if not isinstance(value, (str, int)):
+                        self.send_json(400, {
+                            "error": "Missing or invalid field: " + field
+                        })
+                        return
 
-    def log_message(self, format, *args):
-        print("[SERVER]", format % args)
+                    if not str(value).strip():
+                        self.send_json(400, {
+                            "error": "Empty field: " + field
+                        })
+                        return
+
+            result = save_endpoint_events(events)
+            counts = get_endpoint_storage_counts()
+
+            self.send_json(200, {
+                "status": "success",
+                "message": "Endpoint events stored successfully.",
+                "received": len(events),
+                "inserted": result["inserted"],
+                "duplicates": result["duplicates"],
+                "computer": events[0].get("computer"),
+                "storage": counts
+            })
+
+            print(
+                "\nReceived events:",
+                len(events),
+                "| Inserted:",
+                result["inserted"],
+                "| Duplicates:",
+                result["duplicates"]
+            )
+
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self.send_json(400, {
+                "error": "Invalid JSON request."
+            })
+
+        except ValueError as error:
+            self.send_json(400, {
+                "error": str(error)
+            })
+
+        except Exception as error:
+            print("Server processing error:", str(error))
+            self.send_json(500, {
+                "error": "Internal server processing error."
+            })
 
 
 def main():
 
-    if not AUTH_TOKEN or len(AUTH_TOKEN) < 24:
-        print("ERROR: Set a secure token of at least 24 characters.")
+    if not os.path.exists(CERT_FILE):
+        print("ERROR: Server certificate not found.")
         return
 
-    if not SERVER_CERT.exists() or not SERVER_KEY.exists():
-        print("ERROR: TLS certificate or private key not found.")
+    if not os.path.exists(KEY_FILE):
+        print("ERROR: Server private key not found.")
         return
 
-    # Ask for password without displaying it
-    key_password = getpass("Enter TLS private-key password: ")
-
-    # Configure HTTPS
-    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
-
-    try:
-        tls_context.load_cert_chain(
-            certfile=str(SERVER_CERT),
-            keyfile=str(SERVER_KEY),
-            password=key_password
-        )
-
-    except (ssl.SSLError, OSError, ValueError) as error:
-        print("ERROR: Could not load TLS certificate.")
-        print("Details:", error)
+    if not os.environ.get("SECURITY_LOG_TOKEN"):
+        print("ERROR: SECURITY_LOG_TOKEN is not configured.")
         return
 
     server = ThreadingHTTPServer(
@@ -209,24 +204,36 @@ def main():
         SecurityLogHandler
     )
 
-    server.socket = tls_context.wrap_socket(
-        server.socket,
-        server_side=True
-    )
-
-    print("\n===== SECURITY LOG CENTRAL SERVER =====")
-    print("HTTPS server is running.")
-    print("Listening on port:", PORT)
-    print("Health endpoint: https://192.168.18.150:8443/health")
-    print("Event endpoint: https://192.168.18.150:8443/events")
-    print("TLS minimum version: 1.2")
-    print("Press CTRL+C to stop.")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
 
     try:
+        context.load_cert_chain(
+            certfile=CERT_FILE,
+            keyfile=KEY_FILE,
+            password=lambda: __import__("getpass").getpass(
+                "Enter TLS private-key password: "
+            )
+        )
+
+        server.socket = context.wrap_socket(
+            server.socket,
+            server_side=True
+        )
+
+        print("\nHTTPS Central Server is running.")
+        print("Listening on port:", PORT)
+        print("Endpoint: /events")
+        print("Health check: /health")
+
         server.serve_forever()
 
     except KeyboardInterrupt:
         print("\nServer shutting down.")
+
+    except Exception as error:
+        print("ERROR: Could not start HTTPS server.")
+        print("Details:", error)
 
     finally:
         server.server_close()
