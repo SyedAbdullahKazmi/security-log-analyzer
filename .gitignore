@@ -225,6 +225,8 @@ __pycache__/
 *.db
 # TLS private keys - NEVER upload to GitHub
 certs/*_key.pem
+certs/ca_key.pem
+certs/server_key.pem
 # Keep server certificate local
 certs/server_cert.pem
 data/fim/
