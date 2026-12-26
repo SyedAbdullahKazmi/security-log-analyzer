@@ -2,11 +2,21 @@
 import json
 import os
 import ssl
+import hmac
+import getpass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from src.storage.storage_manager import (
     save_endpoint_events,
     get_endpoint_storage_counts
+)
+
+from src.detection.endpoint_detection import (
+    process_endpoint_events
+)
+
+from src.server.heartbeat import (
+    register_heartbeat
 )
 
 
@@ -54,7 +64,7 @@ class SecurityLogHandler(BaseHTTPRequestHandler):
         supplied = self.headers.get("Authorization", "")
         expected = "Bearer " + expected_token
 
-        if not __import__("hmac").compare_digest(supplied, expected):
+        if not hmac.compare_digest(supplied, expected):
             self.send_json(401, {
                 "error": "Unauthorized request."
             })
@@ -72,12 +82,16 @@ class SecurityLogHandler(BaseHTTPRequestHandler):
             })
             return
 
-        self.send_json(404, {"error": "Endpoint not found."})
+        self.send_json(404, {
+            "error": "Endpoint not found."
+        })
 
     def do_POST(self):
 
-        if self.path != "/events":
-            self.send_json(404, {"error": "Endpoint not found."})
+        if self.path not in ("/events", "/heartbeat"):
+            self.send_json(404, {
+                "error": "Endpoint not found."
+            })
             return
 
         if not self.authenticate():
@@ -109,6 +123,35 @@ class SecurityLogHandler(BaseHTTPRequestHandler):
                 })
                 return
 
+            # HEARTBEAT ENDPOINT
+            if self.path == "/heartbeat":
+
+                computer = payload.get("computer")
+
+                if (
+                    not isinstance(computer, str)
+                    or not computer.strip()
+                ):
+                    self.send_json(400, {
+                        "error": "Valid computer name required."
+                    })
+                    return
+
+                register_heartbeat(computer.strip())
+
+                self.send_json(200, {
+                    "status": "success",
+                    "message": "Heartbeat received.",
+                    "computer": computer.strip()
+                })
+
+                print(
+                    "\nHeartbeat received from:",
+                    computer.strip()
+                )
+                return
+
+            # SECURITY EVENTS ENDPOINT
             events = payload.get("events")
 
             if not isinstance(events, list) or not events:
@@ -147,25 +190,37 @@ class SecurityLogHandler(BaseHTTPRequestHandler):
                         return
 
             result = save_endpoint_events(events)
+
+            processing_status = "success"
+
+            try:
+                process_endpoint_events()
+
+            except Exception as error:
+                processing_status = "failed"
+                print(
+                    "Automatic detection processing failed:",
+                    str(error)
+                )
+
             counts = get_endpoint_storage_counts()
 
             self.send_json(200, {
                 "status": "success",
-                "message": "Endpoint events stored successfully.",
+                "message": "Endpoint events received and stored.",
                 "received": len(events),
                 "inserted": result["inserted"],
                 "duplicates": result["duplicates"],
                 "computer": events[0].get("computer"),
+                "processing": processing_status,
                 "storage": counts
             })
 
             print(
-                "\nReceived events:",
-                len(events),
-                "| Inserted:",
-                result["inserted"],
-                "| Duplicates:",
-                result["duplicates"]
+                "\nReceived events:", len(events),
+                "| Inserted:", result["inserted"],
+                "| Duplicates:", result["duplicates"],
+                "| Processing:", processing_status
             )
 
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -211,7 +266,7 @@ def main():
         context.load_cert_chain(
             certfile=CERT_FILE,
             keyfile=KEY_FILE,
-            password=lambda: __import__("getpass").getpass(
+            password=lambda: getpass.getpass(
                 "Enter TLS private-key password: "
             )
         )
@@ -224,7 +279,9 @@ def main():
         print("\nHTTPS Central Server is running.")
         print("Listening on port:", PORT)
         print("Endpoint: /events")
+        print("Heartbeat: /heartbeat")
         print("Health check: /health")
+        print("Automatic endpoint detection: ENABLED")
 
         server.serve_forever()
 

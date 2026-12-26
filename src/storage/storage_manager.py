@@ -8,24 +8,40 @@ from collections import Counter
 from datetime import datetime, timezone
 
 
-# Project root directory
 BASE_DIR = Path(__file__).resolve().parents[2]
-
-# Output directory
 OUTPUT_DIR = BASE_DIR / "data" / "processed"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# Existing storage files
 DATABASE_PATH = OUTPUT_DIR / "security_alerts.db"
 JSON_PATH = OUTPUT_DIR / "alerts.json"
 CSV_PATH = OUTPUT_DIR / "alerts.csv"
 SUMMARY_PATH = OUTPUT_DIR / "summary.json"
 
 
+def _json(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _alert_fingerprint(alert):
+    """Stable fingerprint based on rule, computer and supporting evidence."""
+    evidence = alert.get("supporting_evidence", [])
+    identity = {
+        "rule_id": alert.get("rule_id"),
+        "computer": alert.get("computer"),
+        "event_category": alert.get("event_category", "SecurityLog"),
+        "evidence": evidence,
+    }
+    return hashlib.sha256(_json(identity).encode("utf-8")).hexdigest()
+
+
 def get_connection():
-    """Create a SQLite connection and initialize endpoint storage."""
-    connection = sqlite3.connect(DATABASE_PATH)
+    connection = sqlite3.connect(
+        DATABASE_PATH,
+        timeout=30
+    )
     connection.row_factory = sqlite3.Row
+
+    connection.execute("PRAGMA busy_timeout = 30000")
 
     connection.execute("""
         CREATE TABLE IF NOT EXISTS endpoint_events (
@@ -63,16 +79,70 @@ def get_connection():
         )
     """)
 
+    # Safe migration for databases created by earlier project versions.
+    columns = {
+        row["name"]
+        for row in connection.execute(
+            "PRAGMA table_info(endpoint_alerts)"
+        ).fetchall()
+    }
+
+    if "alert_fingerprint" not in columns:
+        connection.execute("""
+            ALTER TABLE endpoint_alerts
+            ADD COLUMN alert_fingerprint TEXT
+        """)
+
+    # Backfill fingerprints for alerts already in the database.
+    old_alerts = connection.execute("""
+        SELECT id, rule_id, computer, event_category,
+               supporting_evidence
+        FROM endpoint_alerts
+        WHERE alert_fingerprint IS NULL
+    """).fetchall()
+
+    for row in old_alerts:
+        try:
+            evidence = json.loads(row["supporting_evidence"] or "[]")
+        except (TypeError, json.JSONDecodeError):
+            evidence = []
+
+        fingerprint = _alert_fingerprint({
+            "rule_id": row["rule_id"],
+            "computer": row["computer"],
+            "event_category": row["event_category"],
+            "supporting_evidence": evidence,
+        })
+
+        connection.execute("""
+            UPDATE endpoint_alerts
+            SET alert_fingerprint = ?
+            WHERE id = ?
+        """, (fingerprint, row["id"]))
+
+    # Remove old duplicate rows before adding the unique index.
+    connection.execute("""
+        DELETE FROM endpoint_alerts
+        WHERE alert_fingerprint IS NOT NULL
+        AND id NOT IN (
+            SELECT MIN(id)
+            FROM endpoint_alerts
+            WHERE alert_fingerprint IS NOT NULL
+            GROUP BY alert_fingerprint
+        )
+    """)
+
+    connection.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS
+        idx_endpoint_alert_fingerprint
+        ON endpoint_alerts(alert_fingerprint)
+    """)
+
     connection.commit()
     return connection
 
 
 def save_endpoint_events(events):
-    """
-    Permanently store events received from authorized endpoint agents.
-    Duplicate event payloads are ignored.
-    """
-
     inserted = 0
     duplicates = 0
 
@@ -85,31 +155,20 @@ def save_endpoint_events(events):
             if not computer:
                 raise ValueError("Event is missing computer name.")
 
-            payload = json.dumps(
-                event,
-                sort_keys=True,
-                ensure_ascii=False
-            )
-
+            payload = _json(event)
             event_key = hashlib.sha256(
                 payload.encode("utf-8")
             ).hexdigest()
 
-            received_at = datetime.now(timezone.utc).isoformat()
-
             cursor = connection.execute("""
                 INSERT OR IGNORE INTO endpoint_events (
-                    event_key,
-                    received_at,
-                    computer,
-                    event_timestamp,
-                    windows_event_id,
-                    payload_json
+                    event_key, received_at, computer,
+                    event_timestamp, windows_event_id, payload_json
                 )
                 VALUES (?, ?, ?, ?, ?, ?)
             """, (
                 event_key,
-                received_at,
+                datetime.now(timezone.utc).isoformat(),
                 computer,
                 event.get("timestamp"),
                 str(event.get("event_id", "")),
@@ -130,15 +189,10 @@ def save_endpoint_events(events):
     finally:
         connection.close()
 
-    return {
-        "inserted": inserted,
-        "duplicates": duplicates
-    }
+    return {"inserted": inserted, "duplicates": duplicates}
 
 
 def get_pending_endpoint_events(limit=500):
-    """Return endpoint events that have not been processed yet."""
-
     connection = get_connection()
 
     try:
@@ -150,25 +204,41 @@ def get_pending_endpoint_events(limit=500):
             LIMIT ?
         """, (limit,)).fetchall()
 
-        results = []
+        return [{
+            "storage_id": row["id"],
+            "computer": row["computer"],
+            "event": json.loads(row["payload_json"])
+        } for row in rows]
 
-        for row in rows:
-            event = json.loads(row["payload_json"])
-            results.append({
-                "storage_id": row["id"],
-                "computer": row["computer"],
-                "event": event
-            })
+    finally:
+        connection.close()
 
-        return results
+
+def get_endpoint_detection_events():
+    """
+    Return stored event history for cross-batch correlation.
+    Detection rules use timestamps to apply their own time windows.
+    """
+    connection = get_connection()
+
+    try:
+        rows = connection.execute("""
+            SELECT id, computer, payload_json
+            FROM endpoint_events
+            ORDER BY id ASC
+        """).fetchall()
+
+        return [{
+            "storage_id": row["id"],
+            "computer": row["computer"],
+            "event": json.loads(row["payload_json"])
+        } for row in rows]
 
     finally:
         connection.close()
 
 
 def mark_endpoint_events_processed(storage_ids):
-    """Mark successfully analyzed endpoint events as processed."""
-
     if not storage_ids:
         return
 
@@ -176,7 +246,6 @@ def mark_endpoint_events_processed(storage_ids):
 
     try:
         placeholders = ",".join("?" for _ in storage_ids)
-
         connection.execute(
             f"""
             UPDATE endpoint_events
@@ -185,7 +254,6 @@ def mark_endpoint_events_processed(storage_ids):
             """,
             tuple(storage_ids)
         )
-
         connection.commit()
 
     finally:
@@ -193,8 +261,6 @@ def mark_endpoint_events_processed(storage_ids):
 
 
 def mark_endpoint_events_failed(storage_ids, error_message):
-    """Keep failed events pending and record the processing error."""
-
     if not storage_ids:
         return
 
@@ -202,7 +268,6 @@ def mark_endpoint_events_failed(storage_ids, error_message):
 
     try:
         placeholders = ",".join("?" for _ in storage_ids)
-
         connection.execute(
             f"""
             UPDATE endpoint_events
@@ -211,54 +276,101 @@ def mark_endpoint_events_failed(storage_ids, error_message):
             """,
             (str(error_message)[:1000], *storage_ids)
         )
-
         connection.commit()
 
     finally:
         connection.close()
 
 
-def save_endpoint_alerts(alerts):
-    """Append alerts generated from endpoint events."""
+def _insert_endpoint_alerts(connection, alerts):
+    inserted = 0
 
+    for alert in alerts:
+        fingerprint = _alert_fingerprint(alert)
+
+        cursor = connection.execute("""
+            INSERT OR IGNORE INTO endpoint_alerts (
+                alert_id, timestamp, event_category,
+                rule_id, rule_name, severity,
+                affected_entity, reason, source_ip,
+                computer, supporting_evidence, alert_fingerprint
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            alert.get("alert_id"),
+            alert.get("timestamp"),
+            alert.get("event_category", "SecurityLog"),
+            alert.get("rule_id"),
+            alert.get("rule_name"),
+            alert.get("severity"),
+            alert.get("affected_entity"),
+            alert.get("reason"),
+            alert.get("source_ip"),
+            alert.get("computer"),
+            _json(alert.get("supporting_evidence", [])),
+            fingerprint
+        ))
+
+        inserted += cursor.rowcount
+
+    return inserted
+
+
+def save_endpoint_alerts(alerts):
     connection = get_connection()
 
     try:
-        for alert in alerts:
-            connection.execute("""
-                INSERT INTO endpoint_alerts (
-                    alert_id, timestamp, event_category,
-                    rule_id, rule_name, severity,
-                    affected_entity, reason, source_ip,
-                    computer, supporting_evidence
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (
-                alert.get("alert_id"),
-                alert.get("timestamp"),
-                alert.get("event_category", "SecurityLog"),
-                alert.get("rule_id"),
-                alert.get("rule_name"),
-                alert.get("severity"),
-                alert.get("affected_entity"),
-                alert.get("reason"),
-                alert.get("source_ip"),
-                alert.get("computer"),
-                json.dumps(
-                    alert.get("supporting_evidence", []),
-                    ensure_ascii=False
-                )
-            ))
+        inserted = _insert_endpoint_alerts(connection, alerts)
+        connection.commit()
+        return {"inserted": inserted, "duplicates": len(alerts) - inserted}
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+
+def complete_endpoint_processing(storage_ids, alerts):
+    """
+    Save alerts and mark their pending events processed atomically.
+    Either both operations succeed, or neither operation is committed.
+    """
+    connection = get_connection()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        inserted = _insert_endpoint_alerts(connection, alerts)
+
+        if storage_ids:
+            placeholders = ",".join("?" for _ in storage_ids)
+            connection.execute(
+                f"""
+                UPDATE endpoint_events
+                SET processed = 1, processing_error = NULL
+                WHERE id IN ({placeholders})
+                """,
+                tuple(storage_ids)
+            )
 
         connection.commit()
+
+        return {
+            "inserted_alerts": inserted,
+            "duplicate_alerts": len(alerts) - inserted
+        }
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
 
 
 def get_endpoint_storage_counts():
-    """Return endpoint event and alert counts."""
-
     connection = get_connection()
 
     try:
@@ -284,14 +396,9 @@ def get_endpoint_storage_counts():
         connection.close()
 
 
-# --------------------------------------------------
-# EXISTING DATASET-BASED STORAGE
-# Kept separate to preserve the existing project workflow.
-# --------------------------------------------------
+# Existing dataset-based storage remains separate.
 
 def save_alerts_to_sqlite(alerts):
-    """Save the latest dataset-based alert batch."""
-
     connection = sqlite3.connect(DATABASE_PATH)
 
     try:
@@ -336,10 +443,7 @@ def save_alerts_to_sqlite(alerts):
                 alert.get("reason"),
                 alert.get("source_ip"),
                 alert.get("computer"),
-                json.dumps(
-                    alert.get("supporting_evidence", []),
-                    ensure_ascii=False
-                )
+                _json(alert.get("supporting_evidence", []))
             ))
 
         connection.commit()
@@ -349,27 +453,16 @@ def save_alerts_to_sqlite(alerts):
 
 
 def export_alerts_to_json(alerts):
-    """Export dataset-based alerts into JSON."""
-
     with open(JSON_PATH, "w", encoding="utf-8") as file:
         json.dump(alerts, file, indent=4, ensure_ascii=False)
 
 
 def export_alerts_to_csv(alerts):
-    """Export dataset-based alerts into CSV."""
-
     fields = [
-        "alert_id",
-        "timestamp",
-        "event_category",
-        "rule_id",
-        "rule_name",
-        "severity",
-        "affected_entity",
-        "reason",
-        "source_ip",
-        "computer",
-        "supporting_evidence"
+        "alert_id", "timestamp", "event_category",
+        "rule_id", "rule_name", "severity",
+        "affected_entity", "reason", "source_ip",
+        "computer", "supporting_evidence"
     ]
 
     with open(CSV_PATH, "w", newline="", encoding="utf-8") as file:
@@ -378,16 +471,13 @@ def export_alerts_to_csv(alerts):
 
         for alert in alerts:
             row = alert.copy()
-            row["supporting_evidence"] = json.dumps(
-                row.get("supporting_evidence", []),
-                ensure_ascii=False
+            row["supporting_evidence"] = _json(
+                row.get("supporting_evidence", [])
             )
             writer.writerow(row)
 
 
 def generate_summary(alerts, events_processed):
-    """Generate dataset-based analysis summary."""
-
     severity_counts = Counter(
         alert.get("severity", "Unknown") for alert in alerts
     )
@@ -410,10 +500,7 @@ def generate_summary(alerts, events_processed):
 
 
 def save_all_results(alerts, events_processed):
-    """Save existing dataset-based results."""
-
     save_alerts_to_sqlite(alerts)
     export_alerts_to_json(alerts)
     export_alerts_to_csv(alerts)
-
     return generate_summary(alerts, events_processed)
